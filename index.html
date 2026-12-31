@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Роҳнамо: карта переезда</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/globe.gl@2.32.0/dist/globe.gl.min.js"></script>
+<style>
+:root{color-scheme:light;--bg:#e8eef7;--card:#fff;--ink:#102a56;--mute:#5c6b85;--gold:#9a7418;--line:#cfd8e8}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0c1d3d;--card:#132a55;--ink:#f1ecdd;--mute:#a9b6d0;--gold:#e0bc63;--line:#2b4477}}
+*{box-sizing:border-box;margin:0}
+body{font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink);overflow:hidden}
+#globe{position:fixed;inset:0 0 auto 0;touch-action:none}
+#x{float:right;margin-left:8px}
+header{position:fixed;top:0;left:0;right:0;display:flex;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 12px 0}
+input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+input{flex:1;min-width:0}
+#card{position:fixed;left:0;right:0;bottom:0;max-height:48%;overflow:auto;background:var(--card);border-top:3px solid var(--gold);padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.row{display:flex;gap:6px;justify-content:space-between;align-items:center;margin-bottom:10px}
+h2{font:600 24px Georgia,serif}
+nav button{flex:1;padding:8px 2px;font-size:14px}
+nav button.on{border-color:var(--gold);color:var(--gold)}
+a{color:var(--gold);display:block;padding:6px 0}
+small{color:var(--mute);display:block;margin-top:10px}
+</style>
+</head>
+<body>
+<div id="globe"></div>
+<header>
+  <input id="find" list="names" placeholder="Найти страну">
+  <datalist id="names"></datalist>
+  <button id="mine">☆ Мои</button><button id="all">☰</button>
+</header>
+<section id="card">Загружаю карту…</section>
+<script>
+// Ссылки на сайты. Суммы и правила добавляй только после проверки.
+const DATA={
+ UZB:[["Правила въезда: посольство Узбекистана","https://uzbekistan.de/frontend/web/page/1054?language=ru"],["Нацкомстат","https://stat.uz"],["Жильё: OLX","https://www.olx.uz"]],
+ ARE:[["МИД Таджикистана: отношения с ОАЭ","https://mid.tj/index.php/ru/main/view/19/otnosheniya-tadzhikistana-s-obedinennymi-arabskimi-emiratami"],["Жильё: Bayut","https://www.bayut.com"]],
+ USA:[["Посольство США в Душанбе: визы","https://tj.usembassy.gov/visas/"],["Жильё: Apartment List","https://www.apartmentlist.com"]],
+ RUS:[["МВД России","https://мвд.рф"],["Миграционная служба Таджикистана","https://migration.tj"],["Жильё: Циан","https://www.cian.ru"]],
+ KOR:[["Посольство Кореи в Таджикистане","https://overseas.mofa.go.kr/tj-tg/index.do"],["Визовый портал Кореи","https://www.visa.go.kr"],["Учёба и гранты","https://www.studyinkorea.go.kr"]],
+ DEU:[["Посольство Германии в Душанбе","https://dushanbe.diplo.de"],["Make it in Germany","https://www.make-it-in-germany.com"],["Поиск комнаты: WG-Gesucht","https://www.wg-gesucht.de"]],
+ TUR:[["МИД Турции: визы","https://www.mfa.gov.tr/visa-information-for-foreigners.en.mfa"],["Анкета на визу","https://www.visa.gov.tr"],["ВНЖ: e-ikamet","https://e-ikamet.goc.gov.tr"],["Türk-İş: расходы","https://www.turkis.org.tr/turk-is-aralik-2026-aclik-ve-yoksulluk-siniri"]],
+ KAZ:[["Электронное правительство","https://egov.kz"],["Жильё: Krisha.kz","https://krisha.kz"]]
+};
+// ✅ официальный источник, ⚠️ предварительно (сторонние сайты)
+const INFO={UZB:{date:"31.12.2026",
+ "Въезд":"<p>✅ Без визы до 30 дней (посольство Узбекистана).</p><p>⚠️ Зарегистрируйся в первые 3 дня, в гостинице это делают сами. Некоторые источники дают гражданам Таджикистана до 10 дней.</p>",
+ "Цены":"<p><b>Минимальные расходы на человека в месяц (еда и всё необходимое, без учёта реальной аренды)</b><br>✅ Нацкомстат, 2026: 715 000 сум.</p><p><b>Аренда 1-комнатной в Ташкенте в месяц, медиана</b><br>⚠️ Zamin.uz, декабрь 2026.</p><p>По городу: 500 $<br>Юнусабад: 500 $<br>Учтепа: 500 $<br>Чиланзар: 450 $<br>Алмазар: 450 $<br>Бектемир: 300 $</p>",
+ "ВНЖ":"<p>⚠️ Дольше 30 дней нужна временная регистрация или вид на жительство. Основания уточни в МВД.</p>",
+ "Новости":"<p>⚠️ Указ от 1 декабря 2026: при переезде на новый адрес регистрация за 3 рабочих дня.</p>"
+},ARE:{date:"31.12.2026",
+ "Въезд":"<p>⚠️ Нужна виза заранее. С 2024 года большинству мужчин из Таджикистана туристические визы почти не дают, кроме семейных поездок и отдельных случаев.</p><p>Не верь сайтам, где пишут про въезд без визы.</p>",
+ "Цены":"<p><b>Все расходы одного без аренды, в месяц</b><br>⚠️ Оценка стороннего сайта.</p><p>Дубай: около 4 000 AED<br>Абу-Даби: 3 500<br>Шарджа: 3 100</p><p><b>Аренда 1-спальной в недорогих районах, в год</b><br>⚠️ Площадка Bayut, I полугодие 2026 (Шарджа: 2025).</p><p>Дубай, Al Nahda: 56 000 AED (около 4 700 в месяц)<br>Абу-Даби, Khalifa City: 56 000<br>Шарджа, Al Nahda: 37 000</p>",
+ "ВНЖ":"<p>⚠️ Резидентская виза через работодателя или учёбу, есть Golden Visa. Гражданство иностранцам дают в исключительных случаях.</p>",
+ "Новости":"<p>Пока нет проверенных новостей.</p>"
+},USA:{date:"31.12.2026",
+ "Въезд":"<p>✅ Нужна виза. Для туристической и деловой (B1/B2) гражданину Таджикистана могут назначить залог до 20 000 $ (посольство США в Душанбе).</p><p>⚠️ Действуют и другие ограничения, проверь на сайте посольства.</p>",
+ "Цены":"<p><b>Продукты на одного взрослого в месяц</b><br>⚠️ Министерство сельского хозяйства США, около 442 $ (по Apartment List).</p><p><b>Аренда 1-спальной в месяц, медиана по городу</b><br>⚠️ Apartment List, декабрь 2026.</p><p>Нью-Йорк: 2 465 $<br>Чикаго: 1 705 $<br>Хьюстон: 1 108 $</p>",
+ "ВНЖ":"<p>⚠️ Грин-карта: через семью или работодателя. Правила лотереи проверь отдельно.</p>",
+ "Новости":"<p>✅ Залог для виз B1/B2: сумма до 20 000 $.</p>"
+},TUR:{date:"31.12.2026",
+ "Въезд":"<p>✅ МИД Турции: с обычным паспортом Таджикистана нужна виза. Подавать заранее в посольство в Душанбе, лучше за месяц.</p><p>✅ Паспорт должен действовать ещё минимум 6 месяцев сверх срока поездки. Нужны 2 фото 5×5.</p>",
+ "Цены":"<p><b>Еда и жизнь в месяц</b><br>⚠️ Профсоюз Türk-İş, декабрь 2026.</p><p>Все расходы одного работающего: 51 400 TL<br>Только еда на семью из 4 человек: 39 801 TL (Анкара)</p><p><b>Аренда квартиры 1+1 в месяц</b><br>⚠️ Emlakjet и Endeksa, лето 2026.</p><p>Стамбул: 35 300 TL<br>Анкара: 28 400 TL<br>Измир: 23 169 TL<br>Анталья: 22 493 TL</p>",
+ "ВНЖ":"<p>⚠️ Краткосрочный ВНЖ (ikamet), учебный, семейный или разрешение на работу. Долгосрочный: обычно после 8 лет непрерывного проживания.</p>",
+ "Новости":"<p>⚠️ Безвизовый въезд для граждан Таджикистана отменён в апреле 2024.</p>"
+},KAZ:{date:"31.12.2026",
+ "Въезд":"<p>⚠️ Без визы до 90 дней (не более 90 из каждых 180).</p><p>⚠️ Если остаёшься дольше 30 дней, зарегистрируйся не позднее 30-го дня.</p>",
+ "Цены":"<p><b>Прожиточный минимум на человека в месяц, около 55% это еда</b><br>⚠️ Бюро нацстатистики, III квартал 2026, по NUR.KZ.</p><p>Алматы: 80 928 ₸<br>Астана: 75 486 ₸<br>Шымкент: 70 675 ₸</p><p><b>Аренда 1-комнатной квартиры в месяц</b><br>⚠️ Площадка Krisha.kz, декабрь 2026.</p><p>Астана: 220 000 ₸<br>Алматы: 210 000 ₸<br>Шымкент: 150 000 ₸</p>",
+ "ВНЖ":"<p>⚠️ Сначала РВП (работа, учёба, семья), обычно на срок до года. ВНЖ требует отдельных условий, в том числе подтверждения денег.</p>",
+ "Новости":"<p>⚠️ С 1 июля 2026 новые правила регистрации иностранцев.</p>"
+},DEU:{date:"31.12.2026",
+ "Въезд":"<p>⚠️ Нужна виза заранее: шенгенская для поездки, национальная (D) для учёбы и работы.</p>",
+ "Цены":"<p><b>Деньги на блокированном счёте для визы</b><br>⚠️ Учёба: 992 € в месяц, 11 904 € в год, и в 2027.<br>✅ Карта возможностей (поиск работы): 1 091 € в месяц.</p><p><b>Еда студента в месяц</b><br>⚠️ около 250 € (Studis Online).</p><p><b>Комната в общей квартире в месяц</b><br>⚠️ MMI и WG-Gesucht, зимний семестр 2026/27.</p><p>Мюнхен: 850 €<br>Берлин: 650 €<br>Гамбург: 650 €<br>Кёльн: 640 €<br>Франкфурт: 630 €<br>Хемниц: 305 €</p>",
+ "ВНЖ":"<p>⚠️ Учёба или работа → временный ВНЖ → бессрочный. Обычно через 5 лет, квалифицированным специалистам через 3 года, с Blue Card через 21–27 месяцев.</p>",
+ "Новости":"<p>⚠️ Сумма для студенческой визы в 2027 не изменилась.</p>"
+},RUS:{
+ "Въезд":"<p>✅ Без визы: не более 90 дней за календарный год, если нет патента, учёбы, РВП или ВНЖ (Миграционная служба Таджикистана).</p><p>⚠️ Миграционный учёт: за 15 дней после въезда. Медосмотр: за 30 дней. Работать можно с патентом, подать на него за 30 дней.</p>",
+ "Цены":"<p><b>Еда, минимальный набор на человека в месяц</b><br>⚠️ Руспродсоюз, сентябрь 2026. Это минимум, обычно тратят больше.</p><p>Москва: 9 253 ₽<br>Санкт-Петербург: 9 151 ₽<br>Татарстан: 6 935 ₽<br>В среднем по России: 7 845 ₽</p><p><b>Аренда 1-комнатной квартиры в месяц, в среднем по городу</b><br>⚠️ Циан, декабрь 2026, по публикации Сравни.</p><p>Москва: 69 200 ₽<br>Санкт-Петербург: 42 700 ₽<br>Екатеринбург: 32 700 ₽<br>Казань: 32 600 ₽<br>Новосибирск: 31 500 ₽</p>",
+ "ВНЖ":"<p>⚠️ Обычный путь: РВП → ВНЖ → гражданство. Есть исключения, когда ВНЖ дают без РВП. Условия проверь в МВД.</p><p>Патент и учёба дают право находиться дольше, но это не ВНЖ.</p>",
+ "Новости":"<p>⚠️ С 1 сентября 2026 срок медосмотра сокращён до 30 дней.</p>"
+},KOR:{
+ "Въезд":"<p>⚠️ Для обычных поездок нужна виза.</p><p>✅ Посольство Кореи: Душанбе, ул. Толстого, 9.<br>Тел. +992 37 229-3001<br>Виза: tjkorem@mofa.go.kr</p><p>Дни приёма и список документов уточни в посольстве.</p>",
+ "Цены":`<p><b>Еда на одного в месяц</b> (версия 3)<br>Студент: 200 000–300 000 ₩<br>Обычные расходы, готовка и кафе: 450 000–700 000 ₩ (Сеул)<br>⚠️ По сторонним сайтам. Первая цифра со ссылкой на портал Study in Korea.</p>
+<a href="https://www.studyinkorea.go.kr" target="_blank">Study in Korea</a>
+<p><b>Аренда маленького офистеля до 40 м², в среднем по городу, в месяц</b><br>⚠️ Сентябрь 2026, данные Корейского совета по недвижимости в пересказе стороннего сайта.</p>
+<p>Сеул: 812 000 ₩ (залог 14,7 млн)<br>Инчхон: 532 000 ₩ (залог 6,0 млн)<br>Тэджон: 472 000 ₩<br>Тэгу: 459 000 ₩ (залог 5,2 млн)<br>Кванджу: 450 000 ₩<br>Пусан: 442 000 ₩ (залог 7,7 млн)</p>
+<p><b>Квартира с одной спальней не в центре</b><br>⚠️ Numbeo, оценки пользователей, 2026.</p>
+<p>Сеул: 860 000 ₩<br>Пусан: 771 000 ₩<br>Тэджон: 400 000 ₩ (мало данных)<br>Тэгу: 363 000 ₩</p>
+<p>Ищи жильё и проверяй цены:</p>
+<a href="https://rt.molit.go.kr" target="_blank">Реальные сделки (Министерство земли Кореи)</a><a href="https://www.dabangapp.com" target="_blank">Dabang</a><a href="https://www.zigbang.com" target="_blank">Zigbang</a><a href="https://www.numbeo.com/property-investment/country_result.jsp?country=South+Korea" target="_blank">Numbeo: Корея</a>
+<p>⚠️ Для визы D-2 называют около 20 млн вон на счёте (Сеул и регион), 16 млн в других регионах. Визовый сбор не проверен.</p>`,
+ "ВНЖ":"<p>⚠️ Частый путь: учёба D-2 → поиск работы D-10 → работа E-7 → резидентство F-2 → постоянное F-5.</p><p>Учебная виза сама по себе ПМЖ не даёт.</p>",
+ "Новости":"<p>Пока нет проверенных новостей.</p>"
+}};
+const FIX={"United States of America":"United States","Czechia":"Czech Republic","Republic of Serbia":"Serbia","United Republic of Tanzania":"Tanzania","The Bahamas":"Bahamas"};
+function more(f,tab){
+  const en=FIX[f.properties.ADMIN]||f.properties.ADMIN, a=(t,u)=>`<a href="${u}" target="_blank">${t}</a>`;
+  const g=q=>"https://www.google.com/search?q="+encodeURIComponent(q);
+  if(tab==="Цены")return a("Цены на еду и аренду (Numbeo, оценки пользователей)","https://www.numbeo.com/cost-of-living/country_result.jsp?country="+encodeURIComponent(en))+a("Найти сайты аренды жилья",g(en+" apartment rent website"));
+  const q={"Въезд":"embassy visa for Tajikistan citizens","ВНЖ":"immigration service residence permit official","Новости":"visa rules news"}[tab];
+  return a("Искать: "+(tab==="Въезд"?"посольство и визу":tab==="ВНЖ"?"официальную службу по ВНЖ":"новости о визах"),g(en+" "+q));
+}
+const TABS={"Въезд":"Нужна ли виза и где подавать","Цены":"Аренда и расходы на месяц","ВНЖ":"Пути к долгому проживанию","Новости":"Изменения правил"};
+const $=id=>document.getElementById(id);
+const tg=window.Telegram?.WebApp; tg?.ready(); tg?.expand(); try{tg?.disableVerticalSwipes()}catch(e){}
+let list=[],current,tab="Въезд",saved=[];
+try{saved=JSON.parse(localStorage.getItem("saved"))||[]}catch(e){}
+
+// Тип въезда для паспорта TJ: открытая база Passport Index (снимок 17.02.2026)
+let visa={};
+const COL=["#2fae66","#e0a92e","#d9534f","#4a5368"], GROUP=["Без визы","Виза онлайн или по прилёте","Нужна виза / въезд закрыт","Нет данных"];
+const iso2=f=>f.properties.ISO_A2_EH||f.properties.ISO_A2;
+const cat=v=>v===undefined?3:v==="visa free"||/^[1-9]\d*$/.test(v)?0:/arrival|e-visa|eta/.test(v)?1:v==="-1"?3:2;
+const label=v=>v===undefined?"Нет данных":v==="-1"?"Это твоя страна":/^\d+$/.test(v)?"Без визы, до "+v+" дней":({"visa free":"Без визы","visa on arrival":"Виза по прилёте","e-visa":"Электронная виза","eta":"Электронное разрешение","visa required":"Нужна виза заранее","no admission":"Въезд закрыт"}[v]||v);
+const status=c=>`<p><b style="color:${COL[cat(visa[c])]}">● ${label(visa[c])}</b><br><small>⚠️ Открытая база, не МВД и не посольство. Снимок от 17.02.2026, правила могли измениться.</small></p>`;
+const summary=()=>Object.keys(visa).length?"<p>Паспорт Таджикистана. Подробно: "+Object.keys(INFO).length+" стран.</p>"+GROUP.map((g,i)=>`<p><b style="color:${COL[i]}">●</b> ${g}${i<3?": "+Object.values(visa).filter(v=>v!=="-1"&&cat(v)===i).length:""}</p>`).join(""):"<p>Данные о визах не загрузились. Открой карту заново.</p>";
+async function loadVisa(){
+  for(const branch of ["main","master"]){
+    try{
+      const r=await fetch(`https://cdn.jsdelivr.net/gh/imorte/passport-index-data@${branch}/passport-index-tidy-iso2.csv`);
+      if(!r.ok)continue;
+      (await r.text()).split("\n").forEach(l=>{const a=l.trim().split(",");if(a[0]==="TJ")visa[a[1]]=a[2]});
+      paint();if(!current)$("card").innerHTML=summary();else show();
+      return;
+    }catch(e){}
+  }
+  if(!current)$("card").innerHTML=summary();
+}
+const code=f=>f.properties.ADM0_A3, name=f=>f.properties.NAME_RU||f.properties.NAME;
+const globe=Globe()($("globe"))
+ .backgroundColor("rgba(0,0,0,0)")
+ .showAtmosphere(true).atmosphereColor("#e0bc63")
+ .polygonSideColor(()=>"#9a7418")
+ .polygonStrokeColor(()=>"#e8eef7")
+ .polygonLabel(f=>name(f))
+ .onPolygonClick(select);
+globe.globeMaterial().color.set("#1d3c72");
+// Своё управление: один палец вращает, два пальца приближают. Глобус нельзя сдвинуть с центра.
+globe.controls().enabled=false;
+const pts=new Map(), lim=(v,a,b)=>Math.min(b,Math.max(a,v));
+const spread=()=>{const [a,b]=[...pts.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
+$("globe").addEventListener("pointerdown",e=>{if(e.isPrimary)pts.clear();pts.set(e.pointerId,{x:e.clientX,y:e.clientY})},true);
+addEventListener("pointermove",e=>{
+  const p=pts.get(e.pointerId);if(!p)return;
+  const v=globe.pointOfView(), dx=e.clientX-p.x, dy=e.clientY-p.y;
+  const before=pts.size===2?spread():0;
+  p.x=e.clientX;p.y=e.clientY;
+  if(pts.size===1){const k=v.altitude*0.13;globe.pointOfView({lat:lim(v.lat+dy*k,-85,85),lng:v.lng-dx*k})}
+  else if(before){const after=spread();if(after)globe.pointOfView({altitude:lim(v.altitude*before/after,0.4,3)})}
+},true);
+["pointerup","pointercancel"].forEach(t=>addEventListener(t,e=>pts.delete(e.pointerId),true));
+function paint(){
+  globe.polygonCapColor(f=>f===current?"#f5e6b8":COL[cat(visa[iso2(f)])])
+       .polygonAltitude(f=>f===current?0.09:0.01);
+}
+function select(f){
+  current=f;tab="Въезд";paint();
+  const p=f.properties;
+  globe.pointOfView({lat:p.LABEL_Y,lng:p.LABEL_X,altitude:1.6},900);
+  show();
+}
+function show(){render();openView()}
+function render(){
+  const c=code(current),links=DATA[c];
+  $("card").innerHTML=`<div class="row"><h2>${name(current)}</h2><button id="star">${saved.includes(c)?"★":"☆"} Следить</button></div>
+  ${status(iso2(current))}
+  <nav class="row">${Object.keys(TABS).map(t=>`<button class="${t===tab?"on":""}">${t}</button>`).join("")}</nav>
+  ${INFO[c]?.[tab]||`<p><b>${TABS[tab]}:</b> ещё не проверено.</p>`+more(current,tab)}<p>Проверено: ${INFO[c]?(INFO[c].date||"29.12.2026")+", частично":"нет"}</p>
+  ${links?"<p>Официальные и справочные сайты:</p>"+links.map(l=>`<a href="${l[1]}" target="_blank">${l[0]}</a>`).join(""):"<p>Эту страну пока не изучали.</p>"}
+  <a href="https://mfa.tj" target="_blank">МИД Таджикистана</a>
+  <small>Это не юридическая консультация. Проверяйте правила на сайте консульства.</small>`;
+  document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.textContent;show()});
+  $("star").onclick=()=>{
+    saved=saved.includes(c)?saved.filter(x=>x!==c):[...saved,c];
+    try{localStorage.setItem("saved",JSON.stringify(saved))}catch(e){}
+    show();
+  };
+}
+$("find").onchange=e=>{
+  const f=list.find(f=>name(f).toLowerCase()===e.target.value.trim().toLowerCase());
+  if(f){select(f);e.target.value="";e.target.blur()}
+};
+$("mine").onclick=()=>{
+  const mine=list.filter(f=>saved.includes(code(f)));
+  $("card").innerHTML="<h2>Мои страны</h2>"+(mine.length?"":"<p>Выбери страну и нажми «Следить».</p>");
+  mine.forEach(f=>{const b=document.createElement("button");b.textContent=name(f);b.onclick=()=>select(f);$("card").append(b)});
+  openView();
+};
+$("all").onclick=()=>{
+  let dn;try{dn=new Intl.DisplayNames(["ru"],{type:"region"})}catch(e){}
+  const nm=c=>dn?dn.of(c):c;
+  $("card").innerHTML="<h2>Все страны</h2>"+summary();
+  GROUP.forEach((g,i)=>{
+    const codes=Object.keys(visa).filter(c=>visa[c]!=="-1"&&cat(visa[c])===i).sort((a,b)=>nm(a).localeCompare(nm(b),"ru"));
+    if(!codes.length)return;
+    const h=document.createElement("h3");h.textContent=g;h.style.color=COL[i];$("card").append(h);
+    codes.forEach(c=>{
+      const b=document.createElement("button");b.textContent=nm(c)+": "+label(visa[c]);b.style.cssText="display:block;width:100%;margin:4px 0;text-align:left";
+      const f=list.find(f=>iso2(f)===c);
+      b.onclick=()=>{if(f)select(f);else{current=null;paint();$("card").innerHTML=`<h2>${nm(c)}</h2>${status(c)}<p>На этой карте страна слишком мала.</p>`;openView()}};
+      $("card").append(b);
+    });
+  });
+  openView();
+};
+// Глобус занимает место над карточкой; «Назад» и ✕ возвращают на главный экран
+const inTg=!!tg?.initData;
+let size="";
+function fit(){requestAnimationFrame(()=>{
+  const w=innerWidth,h=Math.max(200,innerHeight-$("card").offsetHeight);
+  if(size!==w+"x"+h){size=w+"x"+h;globe.width(w).height(h)}
+})}
+function openView(){
+  const x=document.createElement("button");x.id="x";x.textContent="✕";x.onclick=back;$("card").prepend(x);
+  if(inTg)tg.BackButton.show();else if(!history.state)history.pushState(1,"");
+  fit();
+}
+function goHome(){
+  current=null;paint();$("card").innerHTML=summary();$("card").scrollTop=0;$("find").blur();
+  globe.pointOfView({lat:40,lng:68,altitude:2.2},700);
+  if(inTg)tg.BackButton.hide();
+  fit();
+}
+function back(){if(!inTg&&history.state)history.back();else goHome()}
+if(inTg)tg.BackButton.onClick(goHome);
+addEventListener("popstate",goHome);
+addEventListener("resize",fit);
+new ResizeObserver(fit).observe($("card"));
+fetch("https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@v5.1.2/geojson/ne_110m_admin_0_countries.geojson")
+ .then(r=>r.json()).then(j=>{
+  list=j.features;
+  $("names").innerHTML=list.map(f=>`<option value="${name(f)}">`).join("");
+  globe.polygonsData(list);paint();
+  globe.pointOfView({lat:40,lng:68,altitude:2.2});
+  loadVisa();
+ }).catch(()=>$("card").textContent="Карта не загрузилась. Проверь интернет и открой снова.");
+</script>
+</body>
+</html>
